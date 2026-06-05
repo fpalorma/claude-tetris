@@ -58,7 +58,22 @@
       <div class="overlay-box">
         <p id="overlay-title">GAME OVER</p>
         <p id="overlay-score"></p>
+        <div id="name-entry" class="name-entry hidden">
+          <label for="player-name" class="hs-label">Tu nombre:</label>
+          <input id="player-name" type="text" maxlength="12" class="name-input" placeholder="Nombre..." />
+          <button id="save-score-btn" class="hs-btn">Guardar</button>
+        </div>
+        <div id="hs-table-wrap" class="hs-table-wrap hidden">
+          <table id="hs-table" class="hs-table">
+            <thead>
+              <tr><th>#</th><th>Nombre</th><th>Score</th></tr>
+            </thead>
+            <tbody id="hs-tbody"></tbody>
+          </table>
+          <p id="hs-stats" class="hs-stats"></p>
+        </div>
         <button id="restart-btn">Reiniciar</button>
+        <button id="clear-scores-btn" class="hs-clear-btn">Borrar records</button>
       </div>
     </div>
   </div>

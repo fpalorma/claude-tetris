@@ -36,6 +36,9 @@ const POWER_COLORS = { bomb: '#e53935', ray: '#fdd835', gravity: '#42a5f5' };
 const POWER_LABELS  = { bomb: '💣', ray: '⚡', gravity: '🌍' };
 const POWERUP_INTERVAL = 5; // líneas entre powerups
 
+const HS_KEY = 'tetris-highscores';
+const HS_MAX = 5;
+
 const canvas = document.getElementById('board');
 const ctx = canvas.getContext('2d');
 const nextCanvas = document.getElementById('next-canvas');
@@ -48,9 +51,105 @@ const overlayTitle = document.getElementById('overlay-title');
 const overlayScore = document.getElementById('overlay-score');
 const restartBtn = document.getElementById('restart-btn');
 const themeBtn = document.getElementById('theme-btn');
+const nameEntry = document.getElementById('name-entry');
+const playerNameInput = document.getElementById('player-name');
+const saveScoreBtn = document.getElementById('save-score-btn');
+const hsTableWrap = document.getElementById('hs-table-wrap');
+const hsTbody = document.getElementById('hs-tbody');
+const hsStats = document.getElementById('hs-stats');
+const clearScoresBtn = document.getElementById('clear-scores-btn');
 
 let board, current, next, score, lines, level, paused, gameOver, lastTime, dropAccum, dropInterval, animId;
 let powerupPending, powerupCounter;
+let combo, peakCombo, maxClearInGame;
+
+// ---- High-score helpers ----
+
+function loadScores() {
+  try {
+    return JSON.parse(localStorage.getItem(HS_KEY) || '[]');
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveScores(scores) {
+  localStorage.setItem(HS_KEY, JSON.stringify(scores));
+}
+
+function qualifiesForHs(sc) {
+  const scores = loadScores();
+  if (scores.length < HS_MAX) return true;
+  return sc > scores[scores.length - 1].score;
+}
+
+function insertScore(entry) {
+  const scores = loadScores();
+  scores.push(entry);
+  scores.sort((a, b) => b.score - a.score);
+  if (scores.length > HS_MAX) scores.length = HS_MAX;
+  saveScores(scores);
+  // find position of inserted entry (first exact match by reference fields)
+  const idx = scores.findIndex(s =>
+    s.name === entry.name &&
+    s.score === entry.score &&
+    s.combo === entry.combo &&
+    s.maxLines === entry.maxLines
+  );
+  return idx;
+}
+
+function renderHsTable(highlightIdx) {
+  const scores = loadScores();
+  hsTbody.innerHTML = '';
+  if (scores.length === 0) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 3;
+    td.textContent = 'Sin records';
+    td.style.textAlign = 'center';
+    tr.appendChild(td);
+    hsTbody.appendChild(tr);
+  } else {
+    scores.forEach((entry, i) => {
+      const tr = document.createElement('tr');
+      if (i === highlightIdx) tr.classList.add('hs-new');
+      const tdRank = document.createElement('td');
+      tdRank.textContent = i + 1;
+      const tdName = document.createElement('td');
+      tdName.textContent = entry.name || '???';
+      const tdScore = document.createElement('td');
+      tdScore.textContent = entry.score.toLocaleString();
+      tr.appendChild(tdRank);
+      tr.appendChild(tdName);
+      tr.appendChild(tdScore);
+      hsTbody.appendChild(tr);
+    });
+  }
+  // best combo and max lines across all entries
+  let bestCombo = 0, bestMaxLines = 0;
+  scores.forEach(e => {
+    if ((e.combo || 0) > bestCombo) bestCombo = e.combo || 0;
+    if ((e.maxLines || 0) > bestMaxLines) bestMaxLines = e.maxLines || 0;
+  });
+  if (scores.length > 0) {
+    hsStats.textContent = `Mejor combo: ${bestCombo}  |  Máx líneas: ${bestMaxLines}`;
+  } else {
+    hsStats.textContent = '';
+  }
+  hsTableWrap.classList.remove('hidden');
+}
+
+function showStartScreen() {
+  overlayTitle.textContent = 'TOP SCORES';
+  overlayScore.textContent = '';
+  nameEntry.classList.add('hidden');
+  renderHsTable(-1);
+  restartBtn.textContent = 'Jugar';
+  overlay.classList.remove('hidden');
+}
+
+// ---- Game functions ----
 
 function createBoard() {
   return Array.from({ length: ROWS }, () => new Array(COLS).fill(0));
@@ -129,6 +228,9 @@ function clearLines() {
     }
   }
   if (cleared) {
+    combo++;
+    if (combo > peakCombo) peakCombo = combo;
+    if (cleared > maxClearInGame) maxClearInGame = cleared;
     lines += cleared;
     score += (LINE_SCORES[cleared] || 0) * level;
     level = Math.floor(lines / 10) + 1;
@@ -139,6 +241,8 @@ function clearLines() {
       powerupPending = true;
     }
     updateHUD();
+  } else {
+    combo = 0;
   }
 }
 
@@ -208,7 +312,7 @@ function applyPowerup(p) {
   switch (p.power) {
     case 'bomb':    applyBomb(ax, ay);   break;
     case 'ray':     applyRay(ax, ay);    break;
-case 'gravity': applyGravity();      break;
+    case 'gravity': applyGravity();      break;
   }
 }
 
@@ -334,7 +438,29 @@ function endGame() {
   cancelAnimationFrame(animId);
   overlayTitle.textContent = 'GAME OVER';
   overlayScore.textContent = `Puntuación: ${score.toLocaleString()}`;
+  restartBtn.textContent = 'Reiniciar';
+
+  if (qualifiesForHs(score)) {
+    // Show name-entry prompt
+    nameEntry.classList.remove('hidden');
+    hsTableWrap.classList.add('hidden');
+    playerNameInput.value = '';
+    playerNameInput.focus();
+  } else {
+    // Just show the table
+    nameEntry.classList.add('hidden');
+    renderHsTable(-1);
+  }
+
   overlay.classList.remove('hidden');
+}
+
+function handleSaveScore() {
+  const name = playerNameInput.value.trim() || 'Anónimo';
+  const entry = { name, score, combo: peakCombo, maxLines: maxClearInGame };
+  const idx = insertScore(entry);
+  nameEntry.classList.add('hidden');
+  renderHsTable(idx);
 }
 
 function togglePause() {
@@ -347,6 +473,8 @@ function togglePause() {
     cancelAnimationFrame(animId);
     overlayTitle.textContent = 'PAUSA';
     overlayScore.textContent = '';
+    nameEntry.classList.add('hidden');
+    hsTableWrap.classList.add('hidden');
     overlay.classList.remove('hidden');
   }
 }
@@ -380,6 +508,9 @@ function init() {
   lastTime = performance.now();
   powerupPending = false;
   powerupCounter = 0;
+  combo = 0;
+  peakCombo = 0;
+  maxClearInGame = 0;
   next = generatePiece();
   spawn();
   updateHUD();
@@ -415,6 +546,17 @@ document.addEventListener('keydown', e => {
 
 restartBtn.addEventListener('click', init);
 
+saveScoreBtn.addEventListener('click', handleSaveScore);
+
+playerNameInput.addEventListener('keydown', e => {
+  if (e.code === 'Enter') handleSaveScore();
+});
+
+clearScoresBtn.addEventListener('click', () => {
+  localStorage.removeItem(HS_KEY);
+  renderHsTable(-1);
+});
+
 function applyTheme(theme) {
   if (theme === 'light') {
     document.body.classList.add('light');
@@ -427,11 +569,13 @@ function applyTheme(theme) {
 
 themeBtn.addEventListener('click', () => {
   const isLight = document.body.classList.contains('light');
-  const next = isLight ? 'dark' : 'light';
-  localStorage.setItem('tetris-theme', next);
-  applyTheme(next);
+  const newTheme = isLight ? 'dark' : 'light';
+  localStorage.setItem('tetris-theme', newTheme);
+  applyTheme(newTheme);
 });
 
 applyTheme(localStorage.getItem('tetris-theme') || 'dark');
 
-init();
+// Block key input before the first game starts, then show the start screen.
+gameOver = true;
+showStartScreen();
